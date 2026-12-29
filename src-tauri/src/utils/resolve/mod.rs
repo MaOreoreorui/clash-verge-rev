@@ -81,6 +81,8 @@ async fn resolve_setup() {
 
     init_silent_updater();
 
+    init_traffic_stats();
+
     let _ = futures::join!(
         core_init,
         init_tray(),
@@ -150,6 +152,10 @@ async fn init_auto_lightweight_boot() {
 
 async fn init_auto_backup() {
     auto_backup::init().await;
+}
+
+fn init_traffic_stats() {
+    logging_error!(Type::Setup, crate::core::traffic_stats::init());
 }
 
 fn init_silent_updater() {

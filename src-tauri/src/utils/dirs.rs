@@ -109,6 +109,10 @@ pub fn app_logs_dir() -> Result<PathBuf> {
     Ok(app_home_dir()?.join("logs"))
 }
 
+pub fn traffic_stats_dir() -> Result<PathBuf> {
+    Ok(app_home_dir()?.join("traffic-stats"))
+}
+
 #[cfg(target_os = "macos")]
 pub fn service_logs_root_dir() -> Result<PathBuf> {
     Ok(app_home_dir()?.join("service-logs"))

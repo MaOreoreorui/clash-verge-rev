@@ -98,6 +98,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_unlock_items,
             cmd::check_media_unlock,
             cmd::check_media_unlock_item,
+            cmd::get_traffic_stats,
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .typ::<crate::core::notify::notification::VergeEventPayloads>()

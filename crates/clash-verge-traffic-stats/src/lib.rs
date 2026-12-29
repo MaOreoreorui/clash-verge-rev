@@ -1,0 +1,189 @@
+mod error;
+mod ledger;
+mod model;
+
+pub use error::{Error, Result};
+pub use ledger::TrafficLedger;
+pub use model::{ConnectionSnapshot, TrafficDayRow, TrafficPairRow, TrafficReport, TrafficTopRow};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn temp_directory(name: &str) -> PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let directory = std::env::temp_dir().join(format!(
+            "clash-verge-traffic-stats-{name}-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    fn date(year: i32, month: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(year, month, day).unwrap()
+    }
+
+    fn snapshot(
+        id: &str,
+        process: &str,
+        host: &str,
+        chains: &[&str],
+        upload: u64,
+        download: u64,
+    ) -> ConnectionSnapshot {
+        ConnectionSnapshot {
+            id: id.to_owned(),
+            process: process.to_owned(),
+            host: host.to_owned(),
+            destination_ip: "203.0.113.7".to_owned(),
+            upload,
+            download,
+            chains: chains.iter().map(|chain| (*chain).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn counts_only_new_proxy_bytes() {
+        let directory = temp_directory("deltas");
+        let mut ledger = TrafficLedger::open(&directory).unwrap();
+        let today = date(2026, 12, 29);
+        let first = [
+            snapshot("a", "chrome.exe", "www.youtube.com", &["PROXY", "HK"], 100, 1_000),
+            snapshot("b", "", "", &["DIRECT"], 200, 2_000),
+            snapshot("c", "", "", &["PROXY", "US"], 30, 2_000),
+        ];
+
+        ledger.record(today, 1_000, &first);
+        let report = ledger.report(today, 1, 3);
+        assert_eq!(report.upload, 130);
+        assert_eq!(report.download, 3_000);
+        assert!(report.process_names_available);
+        let named = report
+            .processes
+            .iter()
+            .find(|row| row.name == "chrome.exe")
+            .expect("named process row");
+        assert_eq!(named.download, 1_000);
+        let unknown_row = report
+            .processes
+            .iter()
+            .find(|row| row.name == "unknown")
+            .expect("unknown process row");
+        assert_eq!(unknown_row.download, 2_000);
+        assert!(report.hosts.iter().any(|row| row.name == "203.0.113.7"));
+        assert!(report.hosts.iter().all(|row| row.name != "unknown"));
+
+        let second = [
+            snapshot("a", "chrome.exe", "www.youtube.com", &["PROXY", "HK"], 150, 1_500),
+            snapshot("b", "", "", &["DIRECT"], 250, 2_500),
+            snapshot("c", "", "", &["PROXY", "US"], 30, 2_000),
+        ];
+        ledger.record(today, 1_003, &second);
+        let report = ledger.report(today, 1, 3);
+        assert_eq!(report.upload, 180);
+        assert_eq!(report.download, 3_500);
+        assert_eq!(report.sampled_at, 1_003);
+
+        ledger.record(today, 1_006, &second);
+        let report = ledger.report(today, 1, 3);
+        assert_eq!(report.upload, 180);
+        assert_eq!(report.download, 3_500);
+    }
+
+    #[test]
+    fn persists_usage_and_resumes_connection_counters() {
+        let directory = temp_directory("restart");
+        let today = date(2026, 12, 29);
+        {
+            let mut ledger = TrafficLedger::open(&directory).unwrap();
+            ledger.record(
+                today,
+                10,
+                &[snapshot("a", "game.exe", "cdn.example.com", &["PROXY"], 10, 100)],
+            );
+            ledger.record(
+                today,
+                13,
+                &[snapshot("a", "game.exe", "cdn.example.com", &["PROXY"], 15, 160)],
+            );
+            ledger.flush().unwrap();
+            assert!(directory.join("2026-12-29.json").exists());
+            assert!(directory.join("active.json").exists());
+        }
+
+        let mut reopened = TrafficLedger::open(&directory).unwrap();
+        let report = reopened.report(today, 1, 3);
+        assert_eq!(report.upload, 15);
+        assert_eq!(report.download, 160);
+
+        reopened.record(
+            today,
+            16,
+            &[snapshot("a", "game.exe", "cdn.example.com", &["PROXY"], 20, 260)],
+        );
+        let report = reopened.report(today, 1, 3);
+        assert_eq!(report.upload, 20);
+        assert_eq!(report.download, 260);
+    }
+
+    #[test]
+    fn aggregates_ranges_and_prunes_expired_days() {
+        let directory = temp_directory("ranges");
+        let mut ledger = TrafficLedger::open(&directory).unwrap();
+        let older = date(2026, 12, 20);
+        let today = date(2026, 12, 29);
+        ledger.record(
+            older,
+            1,
+            &[snapshot("a", "chrome.exe", "a.example.com", &["PROXY"], 1, 10)],
+        );
+        ledger.record(
+            today,
+            2,
+            &[snapshot("b", "steam.exe", "b.example.com", &["PROXY"], 2, 20)],
+        );
+
+        let week = ledger.report(today, 7, 3);
+        assert_eq!(week.days, 7);
+        assert_eq!(week.start_date, "2026-12-23");
+        assert_eq!(week.end_date, "2026-12-29");
+        assert_eq!(week.daily.len(), 7);
+        assert_eq!((week.upload, week.download), (2, 20));
+        assert_eq!(week.processes[0].name, "steam.exe");
+        assert_eq!(week.processes.len(), 1);
+
+        let month = ledger.report(today, 30, 3);
+        assert_eq!((month.upload, month.download), (3, 30));
+        assert_eq!(month.processes.len(), 2);
+        assert_eq!(month.processes[0].name, "steam.exe");
+        assert_eq!(month.pairs.len(), 2);
+
+        ledger.flush().unwrap();
+        ledger.prune_before(date(2026, 12, 25)).unwrap();
+        assert!(!directory.join("2026-12-20.json").exists());
+        assert!(directory.join("2026-12-29.json").exists());
+        let report = ledger.report(today, 30, 3);
+        assert_eq!((report.upload, report.download), (2, 20));
+    }
+
+    #[test]
+    fn clamps_report_window() {
+        let directory = temp_directory("clamp");
+        let ledger = TrafficLedger::open(&directory).unwrap();
+        let today = date(2026, 12, 29);
+        let report = ledger.report(today, 0, 3);
+        assert_eq!(report.days, 1);
+        assert_eq!(report.daily.len(), 1);
+        let wide = ledger.report(today, 10_000, 3);
+        assert_eq!(wide.days, 366);
+        assert_eq!(wide.daily.len(), 366);
+        assert_eq!(report.sample_interval_seconds, 3);
+        assert_eq!(report.sampled_at, 0);
+    }
+}

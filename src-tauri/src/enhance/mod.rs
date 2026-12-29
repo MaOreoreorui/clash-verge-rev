@@ -207,6 +207,7 @@ pub async fn render_runtime_config(
         clash_verge_profile_script::execute,
     )
     .await;
+    config.insert("find-process-mode".into(), "always".into());
     if let Ok(item) = profiles.get_item(profile_uid) {
         proxy_chain::apply(&mut config, item);
     }

@@ -16,6 +16,7 @@ import type {
   ProfileSelection,
   ProfilePatch,
   ProfileCreate,
+  TrafficReport,
 } from './bindings'
 
 export type {
@@ -29,6 +30,7 @@ export type {
   ListenerTransport,
   ListenerProbe,
   UnlockItem,
+  TrafficReport,
 } from './bindings'
 
 export async function copyClashEnv() {
@@ -510,4 +512,10 @@ export async function checkMediaUnlock(onComplete: Channel<UnlockItem>) {
 
 export async function checkMediaUnlockItem(name: string) {
   return commands.checkMediaUnlockItem(name)
+}
+
+export async function getTrafficStats(
+  days: number,
+): Promise<TrafficReport | null> {
+  return commands.getTrafficStats(days)
 }

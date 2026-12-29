@@ -192,6 +192,8 @@ export const commands = {
     }),
   checkMediaUnlockItem: (name: string) =>
     __TAURI_INVOKE<UnlockItem_Serialize>('check_media_unlock_item', { name }),
+  getTrafficStats: (days: number) =>
+    __TAURI_INVOKE<TrafficReport | null>('get_traffic_stats', { days }),
 }
 
 /* Types */
@@ -1123,6 +1125,40 @@ export type TailscaleSettings_Serialize = {
 export type ToggleableProxyPort = {
   enabled: boolean
   port: number
+}
+
+export type TrafficDayRow = {
+  date: string
+  upload: number
+  download: number
+}
+
+export type TrafficPairRow = {
+  process: string
+  host: string
+  upload: number
+  download: number
+}
+
+export type TrafficReport = {
+  days: number
+  startDate: string
+  endDate: string
+  upload: number
+  download: number
+  processes: TrafficTopRow[]
+  hosts: TrafficTopRow[]
+  pairs: TrafficPairRow[]
+  daily: TrafficDayRow[]
+  sampledAt: number
+  processNamesAvailable: boolean
+  sampleIntervalSeconds: number
+}
+
+export type TrafficTopRow = {
+  name: string
+  upload: number
+  download: number
 }
 
 export type UnlockItem = UnlockItem_Serialize | UnlockItem_Deserialize
