@@ -19,6 +19,15 @@
   "row": {
     "converted": "折算 {{value}}"
   },
+  "series": {
+    "hint": "点击任意条目查看该项流量波形",
+    "bucketHourly": "按小时",
+    "bucketHours": "每 {{hours}} 小时",
+    "bucketDaily": "按天",
+    "empty": "该时间范围内没有流量记录",
+    "loadFailed": "读取流量趋势失败：{{message}}",
+    "close": "关闭"
+  },
   "sections": {
     "processes": "按应用",
     "hosts": "按域名",

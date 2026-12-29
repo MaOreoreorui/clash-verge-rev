@@ -4,7 +4,10 @@ mod model;
 
 pub use error::{Error, Result};
 pub use ledger::TrafficLedger;
-pub use model::{ConnectionSnapshot, TrafficDayRow, TrafficPairRow, TrafficReport, TrafficTopRow};
+pub use model::{
+    ConnectionSnapshot, TrafficDayRow, TrafficPairRow, TrafficReport, TrafficSeries, TrafficSeriesPoint,
+    TrafficSeriesQuery, TrafficSeriesScope, TrafficTopRow,
+};
 
 #[cfg(test)]
 mod tests {
@@ -225,6 +228,93 @@ mod tests {
         let report = ledger.report(today, 1, 3);
         assert_eq!((report.upload, report.download), (100, 2000));
         assert_eq!((report.converted_upload, report.converted_download), (100, 2000));
+    }
+
+    #[test]
+    fn builds_hourly_series_for_each_scope() {
+        use chrono::TimeZone as _;
+
+        let directory = temp_directory("series");
+        let mut ledger = TrafficLedger::open(&directory).unwrap();
+        let today = date(2026, 12, 29);
+        let timestamp = chrono::Local
+            .with_ymd_and_hms(2026, 12, 29, 14, 30, 0)
+            .unwrap()
+            .timestamp();
+        ledger.record(
+            today,
+            timestamp,
+            &[
+                snapshot("a", "chrome.exe", "a.example.com", &["节点-流量倍率:0.5"], 100, 1_000),
+                snapshot("b", "steam.exe", "b.example.com", &["节点-流量倍率:0.5"], 7, 70),
+            ],
+        );
+
+        let process = ledger.series(
+            today,
+            1,
+            &TrafficSeriesQuery {
+                scope: TrafficSeriesScope::Process,
+                name: "chrome.exe".to_owned(),
+                host: None,
+            },
+        );
+        assert_eq!(process.bucket_hours, 1);
+        assert_eq!(process.points.len(), 24);
+        let active = &process.points[14];
+        assert_eq!((active.upload, active.download), (100, 1_000));
+        assert_eq!(process.points.iter().map(|point| point.download).sum::<u64>(), 1_000);
+
+        let host = ledger.series(
+            today,
+            1,
+            &TrafficSeriesQuery {
+                scope: TrafficSeriesScope::Host,
+                name: "b.example.com".to_owned(),
+                host: None,
+            },
+        );
+        assert_eq!(host.points[14].download, 70);
+
+        let pair = ledger.series(
+            today,
+            7,
+            &TrafficSeriesQuery {
+                scope: TrafficSeriesScope::Pair,
+                name: "chrome.exe".to_owned(),
+                host: Some("a.example.com".to_owned()),
+            },
+        );
+        assert_eq!(pair.bucket_hours, 3);
+        assert_eq!(pair.points.len(), 56);
+        assert_eq!(pair.points.iter().map(|point| point.upload).sum::<u64>(), 100);
+
+        let day = ledger.series(
+            today,
+            30,
+            &TrafficSeriesQuery {
+                scope: TrafficSeriesScope::Day,
+                name: "2026-12-29".to_owned(),
+                host: None,
+            },
+        );
+        assert_eq!(day.bucket_hours, 1);
+        assert_eq!(day.points.len(), 24);
+        assert_eq!(day.points[14].download, 1_070);
+
+        ledger.flush().unwrap();
+        drop(ledger);
+        let reopened = TrafficLedger::open(&directory).unwrap();
+        let reloaded = reopened.series(
+            today,
+            1,
+            &TrafficSeriesQuery {
+                scope: TrafficSeriesScope::Process,
+                name: "chrome.exe".to_owned(),
+                host: None,
+            },
+        );
+        assert_eq!(reloaded.points[14].download, 1_000);
     }
 
     #[test]

@@ -2,6 +2,7 @@ import { RefreshRounded } from '@mui/icons-material'
 import {
   Alert,
   Box,
+  ButtonBase,
   Grid,
   IconButton,
   Tab,
@@ -14,8 +15,10 @@ import { type ReactNode, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseEmpty, BasePage } from '@/components/base'
+import TrafficSeriesDialog from '@/components/traffic/traffic-series-dialog'
 import { useTrafficStats } from '@/hooks/use-traffic-stats'
 import { useVisibility } from '@/hooks/use-visibility'
+import type { TrafficSeriesQuery } from '@/services/cmds'
 import type { TranslationKey } from '@/types/generated/i18n-keys'
 import {
   formatSharePercent,
@@ -44,6 +47,7 @@ interface TrafficBarRowProps {
   download: number
   converted: number
   total: number
+  onClick: () => void
 }
 
 const TrafficBarRow = ({
@@ -53,6 +57,7 @@ const TrafficBarRow = ({
   download,
   converted,
   total,
+  onClick,
 }: TrafficBarRowProps) => {
   const { t } = useTranslation()
   const amount = upload + download
@@ -60,7 +65,21 @@ const TrafficBarRow = ({
   const showConverted = converted !== amount
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 0.75 }}>
+    <ButtonBase
+      onClick={onClick}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.5,
+        py: 0.75,
+        px: 1,
+        mx: -1,
+        width: 'calc(100% + 16px)',
+        borderRadius: 1,
+        textAlign: 'left',
+        justifyContent: 'flex-start',
+      }}
+    >
       <Box sx={{ width: 148, flexShrink: 0, minWidth: 0 }}>
         <Typography variant="body2" noWrap title={label}>
           {label}
@@ -123,7 +142,7 @@ const TrafficBarRow = ({
       >
         {formatSharePercent(share)}
       </Typography>
-    </Box>
+    </ButtonBase>
   )
 }
 
@@ -229,10 +248,19 @@ const TrafficSummary = ({
   )
 }
 
+interface TrafficSeriesSelection {
+  target: TrafficSeriesQuery
+  title: string
+  subtitle?: string
+}
+
 const TrafficPage = () => {
   const { t } = useTranslation()
   const pageVisible = useVisibility()
   const [rangeDays, setRangeDays] = useState(1)
+  const [selection, setSelection] = useState<TrafficSeriesSelection | null>(
+    null,
+  )
   const { report, error, refresh } = useTrafficStats(rangeDays, pageVisible)
 
   const dailyRows = useMemo(() => {
@@ -285,21 +313,34 @@ const TrafficPage = () => {
       }
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pb: 2 }}>
-        <Tabs
-          value={rangeDays}
-          onChange={(_, value: number) => setRangeDays(value)}
-          textColor="primary"
-          indicatorColor="primary"
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
         >
-          {RANGE_OPTIONS.map((option) => (
-            <Tab
-              key={option.days}
-              value={option.days}
-              label={t(option.labelKey)}
-              sx={{ minWidth: 72 }}
-            />
-          ))}
-        </Tabs>
+          <Tabs
+            value={rangeDays}
+            onChange={(_, value: number) => setRangeDays(value)}
+            textColor="primary"
+            indicatorColor="primary"
+          >
+            {RANGE_OPTIONS.map((option) => (
+              <Tab
+                key={option.days}
+                value={option.days}
+                label={t(option.labelKey)}
+                sx={{ minWidth: 72 }}
+              />
+            ))}
+          </Tabs>
+          <Typography variant="caption" color="text.secondary">
+            {t('traffic.series.hint')}
+          </Typography>
+        </Box>
 
         {error ? (
           <Alert severity="error">
@@ -346,6 +387,16 @@ const TrafficPage = () => {
                       download={row.download}
                       converted={trafficConvertedTotal(row)}
                       total={total}
+                      onClick={() =>
+                        setSelection({
+                          target: {
+                            scope: 'process',
+                            name: row.name,
+                            host: null,
+                          },
+                          title: row.name,
+                        })
+                      }
                     />
                   ))}
                 </TrafficSection>
@@ -360,6 +411,12 @@ const TrafficPage = () => {
                       download={row.download}
                       converted={trafficConvertedTotal(row)}
                       total={total}
+                      onClick={() =>
+                        setSelection({
+                          target: { scope: 'host', name: row.name, host: null },
+                          title: row.name,
+                        })
+                      }
                     />
                   ))}
                 </TrafficSection>
@@ -374,6 +431,12 @@ const TrafficPage = () => {
                       download={row.download}
                       converted={trafficConvertedTotal(row)}
                       total={total}
+                      onClick={() =>
+                        setSelection({
+                          target: { scope: 'day', name: row.date, host: null },
+                          title: row.date,
+                        })
+                      }
                     />
                   ))}
                 </TrafficSection>
@@ -389,6 +452,17 @@ const TrafficPage = () => {
                       download={row.download}
                       converted={trafficConvertedTotal(row)}
                       total={total}
+                      onClick={() =>
+                        setSelection({
+                          target: {
+                            scope: 'pair',
+                            name: row.process,
+                            host: row.host,
+                          },
+                          title: row.process,
+                          subtitle: row.host,
+                        })
+                      }
                     />
                   ))}
                 </TrafficSection>
@@ -397,6 +471,13 @@ const TrafficPage = () => {
           </>
         )}
       </Box>
+      <TrafficSeriesDialog
+        days={rangeDays}
+        target={selection?.target ?? null}
+        title={selection?.title ?? ''}
+        subtitle={selection?.subtitle}
+        onClose={() => setSelection(null)}
+      />
     </BasePage>
   )
 }

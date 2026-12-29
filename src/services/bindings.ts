@@ -194,6 +194,8 @@ export const commands = {
     __TAURI_INVOKE<UnlockItem_Serialize>('check_media_unlock_item', { name }),
   getTrafficStats: (days: number) =>
     __TAURI_INVOKE<TrafficReport | null>('get_traffic_stats', { days }),
+  getTrafficSeries: (days: number, query: TrafficSeriesQuery_Deserialize) =>
+    __TAURI_INVOKE<TrafficSeries | null>('get_traffic_series', { days, query }),
 }
 
 /* Types */
@@ -1160,6 +1162,36 @@ export type TrafficReport = {
   processNamesAvailable: boolean
   sampleIntervalSeconds: number
 }
+
+export type TrafficSeries = {
+  bucketHours: number
+  points: TrafficSeriesPoint[]
+}
+
+export type TrafficSeriesPoint = {
+  start: number
+  end: number
+  upload: number
+  download: number
+}
+
+export type TrafficSeriesQuery =
+  | TrafficSeriesQuery_Serialize
+  | TrafficSeriesQuery_Deserialize
+
+export type TrafficSeriesQuery_Deserialize = {
+  scope: TrafficSeriesScope
+  name: string
+  host?: string | null
+}
+
+export type TrafficSeriesQuery_Serialize = {
+  scope: TrafficSeriesScope
+  name: string
+  host: string | null
+}
+
+export type TrafficSeriesScope = 'process' | 'host' | 'pair' | 'day'
 
 export type TrafficTopRow = {
   name: string

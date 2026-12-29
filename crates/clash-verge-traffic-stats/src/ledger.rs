@@ -1,6 +1,9 @@
 use crate::error::{Error, Result};
-use crate::model::{ConnectionSnapshot, TrafficDayRow, TrafficPairRow, TrafficReport, TrafficTopRow};
-use chrono::{Days, NaiveDate};
+use crate::model::{
+    ConnectionSnapshot, TrafficDayRow, TrafficPairRow, TrafficReport, TrafficSeries, TrafficSeriesPoint,
+    TrafficSeriesQuery, TrafficSeriesScope, TrafficTopRow,
+};
+use chrono::{Days, Local, NaiveDate, TimeZone as _, Timelike as _};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -18,9 +21,11 @@ const MAX_PAIR_ROWS: usize = 60;
 const RATIO_SCALE: u64 = 1_000;
 const MAX_RATIO: u64 = 100_000;
 const RATIO_MARKER: &str = "倍率";
+const SECONDS_PER_HOUR: i64 = 3_600;
 
 type PairKey = (String, String);
 type DayRow = (String, String, u64, u64);
+type HourRow = (String, String, u8, u64, u64);
 type DayTable = BTreeMap<PairKey, Amount>;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -65,6 +70,8 @@ struct DayFile {
     rows: Vec<DayRow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     converted: Vec<DayRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hourly: Vec<HourRow>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -75,6 +82,7 @@ struct ActiveFile {
 pub struct TrafficLedger {
     directory: PathBuf,
     days: BTreeMap<NaiveDate, DayTable>,
+    hourly: BTreeMap<(NaiveDate, u8), DayTable>,
     dirty_days: BTreeSet<NaiveDate>,
     seen: HashMap<String, SeenConnection>,
     seen_dirty: bool,
@@ -89,6 +97,7 @@ impl TrafficLedger {
         let mut ledger = Self {
             directory,
             days: BTreeMap::new(),
+            hourly: BTreeMap::new(),
             dirty_days: BTreeSet::new(),
             seen: HashMap::new(),
             seen_dirty: false,
@@ -102,6 +111,7 @@ impl TrafficLedger {
 
     pub fn record(&mut self, date: NaiveDate, timestamp: i64, connections: &[ConnectionSnapshot]) {
         self.sampled_at = timestamp;
+        let hour = local_hour(timestamp);
         let mut next_seen = HashMap::with_capacity(connections.len());
         let mut recorded = Amount::default();
 
@@ -132,9 +142,16 @@ impl TrafficLedger {
             }
 
             let ratio = chain_ratio(&connection.chains);
-            let amount = self.days.entry(date).or_default().entry((process, host)).or_default();
+            let key = (process, host);
+            let amount = self.days.entry(date).or_default().entry(key.clone()).or_default();
             amount.add(upload_delta, download_delta);
             amount.add_converted(apply_ratio(upload_delta, ratio), apply_ratio(download_delta, ratio));
+            self.hourly
+                .entry((date, hour))
+                .or_default()
+                .entry(key)
+                .or_default()
+                .add(upload_delta, download_delta);
             recorded.add(upload_delta, download_delta);
         }
 
@@ -161,6 +178,7 @@ impl TrafficLedger {
     }
 
     pub fn prune_before(&mut self, cutoff: NaiveDate) -> Result<()> {
+        self.hourly.retain(|(date, _), _| *date >= cutoff);
         let expired: Vec<NaiveDate> = self.days.keys().copied().filter(|date| *date < cutoff).collect();
         for date in expired {
             self.days.remove(&date);
@@ -288,6 +306,60 @@ impl TrafficLedger {
         }
     }
 
+    pub fn series(&self, today: NaiveDate, days: u32, query: &TrafficSeriesQuery) -> TrafficSeries {
+        let days = days.clamp(1, MAX_REPORT_DAYS);
+        let (start, day_count, bucket_hours) = match query.scope {
+            TrafficSeriesScope::Day => match NaiveDate::parse_from_str(query.name.trim(), DATE_FORMAT) {
+                Ok(date) => (date, 1, 1),
+                Err(_) => {
+                    return TrafficSeries {
+                        bucket_hours: 1,
+                        points: Vec::new(),
+                    };
+                }
+            },
+            _ => {
+                let start = today.checked_sub_days(Days::new(u64::from(days - 1))).unwrap_or(today);
+                (start, days, bucket_hours_for(days))
+            }
+        };
+        let buckets_per_day = 24 / bucket_hours;
+        let mut points = Vec::with_capacity((day_count * buckets_per_day) as usize);
+        for offset in 0..day_count {
+            let date = start + Days::new(u64::from(offset));
+            for bucket in 0..buckets_per_day {
+                let first_hour = bucket * bucket_hours;
+                let amount = self.bucket_amount(date, first_hour, bucket_hours, query);
+                let start_time = local_timestamp(date, first_hour);
+                points.push(TrafficSeriesPoint {
+                    start: start_time,
+                    end: start_time + i64::from(bucket_hours) * SECONDS_PER_HOUR,
+                    upload: amount.upload,
+                    download: amount.download,
+                });
+            }
+        }
+        TrafficSeries { bucket_hours, points }
+    }
+
+    fn bucket_amount(&self, date: NaiveDate, first_hour: u32, bucket_hours: u32, query: &TrafficSeriesQuery) -> Amount {
+        let mut total = Amount::default();
+        for hour in first_hour..first_hour.saturating_add(bucket_hours) {
+            let Ok(hour) = u8::try_from(hour) else {
+                continue;
+            };
+            let Some(table) = self.hourly.get(&(date, hour)) else {
+                continue;
+            };
+            for ((process, host), amount) in table {
+                if scope_matches(query, process, host) {
+                    total.add(amount.upload, amount.download);
+                }
+            }
+        }
+        total
+    }
+
     fn load_days(&mut self) {
         let Ok(entries) = fs::read_dir(&self.directory) else {
             return;
@@ -327,6 +399,14 @@ impl TrafficLedger {
                     amount.add_converted(amount.upload, amount.download);
                 }
             }
+            for (process, host, hour, upload, download) in file.hourly {
+                self.hourly
+                    .entry((date, hour))
+                    .or_default()
+                    .entry((process, host))
+                    .or_default()
+                    .add(upload, download);
+            }
         }
     }
 
@@ -359,8 +439,21 @@ impl TrafficLedger {
                 ));
             }
         }
+        let mut hourly = Vec::new();
+        for ((_, hour), table) in self.hourly.range((date, 0)..=(date, 23)) {
+            for ((process, host), amount) in table {
+                hourly.push((process.clone(), host.clone(), *hour, amount.upload, amount.download));
+            }
+        }
         let path = self.directory.join(format!("{}.json", date.format(DATE_FORMAT)));
-        write_json_atomic(&path, &DayFile { rows, converted })
+        write_json_atomic(
+            &path,
+            &DayFile {
+                rows,
+                converted,
+                hourly,
+            },
+        )
     }
 
     fn write_seen(&self) -> Result<()> {
@@ -478,6 +571,44 @@ fn apply_ratio(bytes: u64, ratio: u64) -> u64 {
     u64::try_from(rounded).unwrap_or(u64::MAX)
 }
 
+const fn bucket_hours_for(days: u32) -> u32 {
+    match days {
+        0..=2 => 1,
+        3..=10 => 3,
+        11..=35 => 12,
+        _ => 24,
+    }
+}
+
+fn scope_matches(query: &TrafficSeriesQuery, process: &str, host: &str) -> bool {
+    match query.scope {
+        TrafficSeriesScope::Process => process == query.name,
+        TrafficSeriesScope::Host => host == query.name,
+        TrafficSeriesScope::Pair => {
+            process == query.name && query.host.as_deref().is_none_or(|expected| expected == host)
+        }
+        TrafficSeriesScope::Day => true,
+    }
+}
+
+fn local_hour(timestamp: i64) -> u8 {
+    Local
+        .timestamp_opt(timestamp, 0)
+        .single()
+        .and_then(|time| u8::try_from(time.hour()).ok())
+        .unwrap_or_default()
+}
+
+fn local_timestamp(date: NaiveDate, hour: u32) -> i64 {
+    let Some(naive) = date.and_hms_opt(hour, 0, 0) else {
+        return 0;
+    };
+    Local
+        .from_local_datetime(&naive)
+        .earliest()
+        .map_or(0, |time| time.timestamp())
+}
+
 fn normalize_process(process: &str) -> String {
     let trimmed = process.trim();
     if trimmed.is_empty() {
@@ -501,7 +632,7 @@ fn normalize_host(host: &str, destination_ip: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_ratio, parse_ratio};
+    use super::{apply_ratio, bucket_hours_for, parse_ratio};
 
     #[test]
     fn parses_node_multiplier_markers() {
@@ -512,6 +643,15 @@ mod tests {
         assert_eq!(parse_ratio("美国-US [0.6X]"), Some(600));
         assert_eq!(parse_ratio("Proxy"), None);
         assert_eq!(parse_ratio("IPV6x"), None);
+    }
+
+    #[test]
+    fn picks_bucket_sizes_by_range() {
+        assert_eq!(bucket_hours_for(1), 1);
+        assert_eq!(bucket_hours_for(2), 1);
+        assert_eq!(bucket_hours_for(7), 3);
+        assert_eq!(bucket_hours_for(30), 12);
+        assert_eq!(bucket_hours_for(90), 24);
     }
 
     #[test]

@@ -17,6 +17,8 @@ import type {
   ProfilePatch,
   ProfileCreate,
   TrafficReport,
+  TrafficSeries,
+  TrafficSeriesQuery_Deserialize as TrafficSeriesQuery,
 } from './bindings'
 
 export type {
@@ -31,6 +33,8 @@ export type {
   ListenerProbe,
   UnlockItem,
   TrafficReport,
+  TrafficSeries,
+  TrafficSeriesQuery_Deserialize as TrafficSeriesQuery,
 } from './bindings'
 
 export async function copyClashEnv() {
@@ -518,4 +522,11 @@ export async function getTrafficStats(
   days: number,
 ): Promise<TrafficReport | null> {
   return commands.getTrafficStats(days)
+}
+
+export async function getTrafficSeries(
+  days: number,
+  query: TrafficSeriesQuery,
+): Promise<TrafficSeries | null> {
+  return commands.getTrafficSeries(days, query)
 }

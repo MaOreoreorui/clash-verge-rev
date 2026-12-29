@@ -5,7 +5,7 @@ use crate::utils::dirs;
 use anyhow::Result;
 use chrono::Local;
 use clash_verge_logging::{Type, logging};
-use clash_verge_traffic_stats::{ConnectionSnapshot, TrafficLedger, TrafficReport};
+use clash_verge_traffic_stats::{ConnectionSnapshot, TrafficLedger, TrafficReport, TrafficSeries, TrafficSeriesQuery};
 use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 use tauri_plugin_mihomo::models::Connection;
@@ -41,6 +41,14 @@ impl TrafficStats {
                 .report(Local::now().date_naive(), days, SAMPLE_INTERVAL.as_secs())
         };
         Some(report)
+    }
+
+    pub fn series(&self, days: u32, query: &TrafficSeriesQuery) -> Option<TrafficSeries> {
+        let series = {
+            let guard = self.state.lock();
+            guard.as_ref()?.ledger.series(Local::now().date_naive(), days, query)
+        };
+        Some(series)
     }
 
     async fn run(&self) {

@@ -1743,6 +1743,15 @@ export interface TranslationResources {
         pairs: string
         processes: string
       }
+      series: {
+        bucketDaily: string
+        bucketHourly: string
+        bucketHours: string
+        close: string
+        empty: string
+        hint: string
+        loadFailed: string
+      }
       status: {
         interval: string
         refresh: string

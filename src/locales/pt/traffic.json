@@ -19,6 +19,15 @@
   "row": {
     "converted": "Converted {{value}}"
   },
+  "series": {
+    "hint": "Click any item to view its traffic waveform",
+    "bucketHourly": "Hourly",
+    "bucketHours": "Every {{hours}} hours",
+    "bucketDaily": "Daily",
+    "empty": "No traffic recorded in this range.",
+    "loadFailed": "Failed to load traffic trend: {{message}}",
+    "close": "Close"
+  },
   "sections": {
     "processes": "By application",
     "hosts": "By domain",
