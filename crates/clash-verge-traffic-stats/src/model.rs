@@ -17,6 +17,8 @@ pub struct TrafficTopRow {
     pub name: String,
     pub upload: u64,
     pub download: u64,
+    pub converted_upload: u64,
+    pub converted_download: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -26,6 +28,8 @@ pub struct TrafficPairRow {
     pub host: String,
     pub upload: u64,
     pub download: u64,
+    pub converted_upload: u64,
+    pub converted_download: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -34,6 +38,8 @@ pub struct TrafficDayRow {
     pub date: String,
     pub upload: u64,
     pub download: u64,
+    pub converted_upload: u64,
+    pub converted_download: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -44,6 +50,8 @@ pub struct TrafficReport {
     pub end_date: String,
     pub upload: u64,
     pub download: u64,
+    pub converted_upload: u64,
+    pub converted_download: u64,
     pub processes: Vec<TrafficTopRow>,
     pub hosts: Vec<TrafficTopRow>,
     pub pairs: Vec<TrafficPairRow>,

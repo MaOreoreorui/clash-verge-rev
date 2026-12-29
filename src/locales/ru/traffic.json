@@ -12,7 +12,12 @@
     "download": "Download",
     "upload": "Upload",
     "total": "Total",
+    "converted": "Converted",
+    "convertedHint": "Scaled by each node's traffic multiplier",
     "range": "{{start}} to {{end}}"
+  },
+  "row": {
+    "converted": "Converted {{value}}"
   },
   "sections": {
     "processes": "By application",

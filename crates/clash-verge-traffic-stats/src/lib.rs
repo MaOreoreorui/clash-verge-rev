@@ -173,6 +173,61 @@ mod tests {
     }
 
     #[test]
+    fn converts_usage_with_node_multiplier() {
+        let directory = temp_directory("multiplier");
+        let mut ledger = TrafficLedger::open(&directory).unwrap();
+        let today = date(2026, 12, 29);
+        let sample = [
+            snapshot(
+                "a",
+                "chrome.exe",
+                "www.youtube.com",
+                &["爱沙尼亚-EE-1-流量倍率:0.2", "Proxy"],
+                1_000,
+                10_000,
+            ),
+            snapshot(
+                "b",
+                "chrome.exe",
+                "www.youtube.com",
+                &["日本-TY-1-流量倍率:1.2", "Proxy"],
+                1_000,
+                10_000,
+            ),
+        ];
+
+        ledger.record(today, 1_000, &sample);
+        let report = ledger.report(today, 1, 3);
+        assert_eq!((report.upload, report.download), (2_000, 20_000));
+        assert_eq!((report.converted_upload, report.converted_download), (1_400, 14_000));
+        let process = &report.processes[0];
+        assert_eq!((process.converted_upload, process.converted_download), (1_400, 14_000));
+        let day = &report.daily[0];
+        assert_eq!((day.converted_upload, day.converted_download), (1_400, 14_000));
+
+        ledger.flush().unwrap();
+        drop(ledger);
+        let reopened = TrafficLedger::open(&directory).unwrap();
+        let report = reopened.report(today, 1, 3);
+        assert_eq!((report.converted_upload, report.converted_download), (1_400, 14_000));
+    }
+
+    #[test]
+    fn defaults_legacy_rows_to_unit_multiplier() {
+        let directory = temp_directory("legacy");
+        let today = date(2026, 12, 29);
+        fs::write(
+            directory.join("2026-12-29.json"),
+            r#"{"rows":[["chrome.exe","example.com",100,2000]]}"#,
+        )
+        .unwrap();
+        let ledger = TrafficLedger::open(&directory).unwrap();
+        let report = ledger.report(today, 1, 3);
+        assert_eq!((report.upload, report.download), (100, 2000));
+        assert_eq!((report.converted_upload, report.converted_download), (100, 2000));
+    }
+
+    #[test]
     fn clamps_report_window() {
         let directory = temp_directory("clamp");
         let ledger = TrafficLedger::open(&directory).unwrap();

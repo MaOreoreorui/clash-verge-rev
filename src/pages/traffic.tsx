@@ -20,6 +20,7 @@ import type { TranslationKey } from '@/types/generated/i18n-keys'
 import {
   formatSharePercent,
   formatTrafficBytes,
+  trafficConvertedTotal,
   trafficSharePercent,
   trafficTotal,
 } from '@/utils/traffic-stats'
@@ -41,6 +42,7 @@ interface TrafficBarRowProps {
   hint?: string
   upload: number
   download: number
+  converted: number
   total: number
 }
 
@@ -49,10 +51,13 @@ const TrafficBarRow = ({
   hint,
   upload,
   download,
+  converted,
   total,
 }: TrafficBarRowProps) => {
+  const { t } = useTranslation()
   const amount = upload + download
   const share = trafficSharePercent(amount, total)
+  const showConverted = converted !== amount
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 0.75 }}>
@@ -89,17 +94,23 @@ const TrafficBarRow = ({
           }}
         />
       </Box>
-      <Typography
-        variant="body2"
-        sx={{
-          width: 88,
-          flexShrink: 0,
-          textAlign: 'right',
-          fontVariantNumeric: 'tabular-nums',
-        }}
-      >
-        {formatTrafficBytes(amount)}
-      </Typography>
+      <Box sx={{ width: 104, flexShrink: 0, textAlign: 'right' }}>
+        <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+          {formatTrafficBytes(amount)}
+        </Typography>
+        {showConverted && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}
+          >
+            {t('traffic.row.converted', {
+              value: formatTrafficBytes(converted),
+            })}
+          </Typography>
+        )}
+      </Box>
       <Typography
         variant="caption"
         color="text.secondary"
@@ -143,15 +154,34 @@ const TrafficSection = ({ title, children }: TrafficSectionProps) => (
 interface TrafficSummaryProps {
   upload: number
   download: number
+  convertedUpload: number
+  convertedDownload: number
   range: string
 }
 
-const TrafficSummary = ({ upload, download, range }: TrafficSummaryProps) => {
+interface TrafficSummaryMetric {
+  label: string
+  value: number
+  hint?: string
+}
+
+const TrafficSummary = ({
+  upload,
+  download,
+  convertedUpload,
+  convertedDownload,
+  range,
+}: TrafficSummaryProps) => {
   const { t } = useTranslation()
-  const metrics = [
+  const metrics: TrafficSummaryMetric[] = [
     { label: t('traffic.summary.download'), value: download },
     { label: t('traffic.summary.upload'), value: upload },
     { label: t('traffic.summary.total'), value: upload + download },
+    {
+      label: t('traffic.summary.converted'),
+      value: convertedUpload + convertedDownload,
+      hint: t('traffic.summary.convertedHint'),
+    },
   ]
 
   return (
@@ -181,6 +211,15 @@ const TrafficSummary = ({ upload, download, range }: TrafficSummaryProps) => {
           >
             {formatTrafficBytes(metric.value)}
           </Typography>
+          {metric.hint !== undefined && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block' }}
+            >
+              {metric.hint}
+            </Typography>
+          )}
         </Box>
       ))}
       <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
@@ -289,6 +328,8 @@ const TrafficPage = () => {
             <TrafficSummary
               upload={report.upload}
               download={report.download}
+              convertedUpload={report.convertedUpload}
+              convertedDownload={report.convertedDownload}
               range={t('traffic.summary.range', {
                 start: report.startDate,
                 end: report.endDate,
@@ -303,6 +344,7 @@ const TrafficPage = () => {
                       label={row.name}
                       upload={row.upload}
                       download={row.download}
+                      converted={trafficConvertedTotal(row)}
                       total={total}
                     />
                   ))}
@@ -316,6 +358,7 @@ const TrafficPage = () => {
                       label={row.name}
                       upload={row.upload}
                       download={row.download}
+                      converted={trafficConvertedTotal(row)}
                       total={total}
                     />
                   ))}
@@ -329,6 +372,7 @@ const TrafficPage = () => {
                       label={row.date}
                       upload={row.upload}
                       download={row.download}
+                      converted={trafficConvertedTotal(row)}
                       total={total}
                     />
                   ))}
@@ -343,6 +387,7 @@ const TrafficPage = () => {
                       hint={row.host}
                       upload={row.upload}
                       download={row.download}
+                      converted={trafficConvertedTotal(row)}
                       total={total}
                     />
                   ))}

@@ -1734,6 +1734,9 @@ export interface TranslationResources {
         today: string
         week: string
       }
+      row: {
+        converted: string
+      }
       sections: {
         daily: string
         hosts: string
@@ -1747,6 +1750,8 @@ export interface TranslationResources {
         waiting: string
       }
       summary: {
+        converted: string
+        convertedHint: string
         download: string
         range: string
         total: string

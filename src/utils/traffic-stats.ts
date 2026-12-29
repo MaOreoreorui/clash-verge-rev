@@ -3,9 +3,17 @@ export interface TrafficBytes {
   download: number
 }
 
+export interface TrafficConvertedBytes extends TrafficBytes {
+  convertedUpload: number
+  convertedDownload: number
+}
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
 
 export const trafficTotal = (row: TrafficBytes) => row.upload + row.download
+
+export const trafficConvertedTotal = (row: TrafficConvertedBytes) =>
+  row.convertedUpload + row.convertedDownload
 
 export const formatTrafficBytes = (bytes: number) => {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'

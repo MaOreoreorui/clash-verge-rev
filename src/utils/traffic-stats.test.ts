@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatSharePercent,
   formatTrafficBytes,
+  trafficConvertedTotal,
   trafficSharePercent,
   trafficTotal,
 } from './traffic-stats'
@@ -32,5 +33,16 @@ describe('traffic stats formatting', () => {
 
   it('sums upload and download', () => {
     expect(trafficTotal({ upload: 2, download: 3 })).toBe(5)
+  })
+
+  it('sums converted upload and download', () => {
+    expect(
+      trafficConvertedTotal({
+        upload: 100,
+        download: 200,
+        convertedUpload: 20,
+        convertedDownload: 40,
+      }),
+    ).toBe(60)
   })
 })

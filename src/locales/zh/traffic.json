@@ -12,7 +12,12 @@
     "download": "下载",
     "upload": "上传",
     "total": "合计",
+    "converted": "折算合计",
+    "convertedHint": "按节点流量倍率折算",
     "range": "{{start}} 至 {{end}}"
+  },
+  "row": {
+    "converted": "折算 {{value}}"
   },
   "sections": {
     "processes": "按应用",

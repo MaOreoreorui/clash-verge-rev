@@ -1131,6 +1131,8 @@ export type TrafficDayRow = {
   date: string
   upload: number
   download: number
+  convertedUpload: number
+  convertedDownload: number
 }
 
 export type TrafficPairRow = {
@@ -1138,6 +1140,8 @@ export type TrafficPairRow = {
   host: string
   upload: number
   download: number
+  convertedUpload: number
+  convertedDownload: number
 }
 
 export type TrafficReport = {
@@ -1146,6 +1150,8 @@ export type TrafficReport = {
   endDate: string
   upload: number
   download: number
+  convertedUpload: number
+  convertedDownload: number
   processes: TrafficTopRow[]
   hosts: TrafficTopRow[]
   pairs: TrafficPairRow[]
@@ -1159,6 +1165,8 @@ export type TrafficTopRow = {
   name: string
   upload: number
   download: number
+  convertedUpload: number
+  convertedDownload: number
 }
 
 export type UnlockItem = UnlockItem_Serialize | UnlockItem_Deserialize

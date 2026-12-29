@@ -15,14 +15,20 @@ const DIRECT_CHAIN: &str = "DIRECT";
 const MAX_PROCESS_ROWS: usize = 50;
 const MAX_HOST_ROWS: usize = 30;
 const MAX_PAIR_ROWS: usize = 60;
+const RATIO_SCALE: u64 = 1_000;
+const MAX_RATIO: u64 = 100_000;
+const RATIO_MARKER: &str = "倍率";
 
 type PairKey = (String, String);
+type DayRow = (String, String, u64, u64);
 type DayTable = BTreeMap<PairKey, Amount>;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Amount {
     upload: u64,
     download: u64,
+    converted_upload: u64,
+    converted_download: u64,
 }
 
 impl Amount {
@@ -34,6 +40,18 @@ impl Amount {
         self.upload = self.upload.saturating_add(upload);
         self.download = self.download.saturating_add(download);
     }
+
+    const fn add_converted(&mut self, upload: u64, download: u64) {
+        self.converted_upload = self.converted_upload.saturating_add(upload);
+        self.converted_download = self.converted_download.saturating_add(download);
+    }
+
+    const fn merge(&mut self, other: Self) {
+        self.upload = self.upload.saturating_add(other.upload);
+        self.download = self.download.saturating_add(other.download);
+        self.converted_upload = self.converted_upload.saturating_add(other.converted_upload);
+        self.converted_download = self.converted_download.saturating_add(other.converted_download);
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -44,7 +62,9 @@ struct SeenConnection {
 
 #[derive(Serialize, Deserialize)]
 struct DayFile {
-    rows: Vec<(String, String, u64, u64)>,
+    rows: Vec<DayRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    converted: Vec<DayRow>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -111,12 +131,10 @@ impl TrafficLedger {
                 continue;
             }
 
-            self.days
-                .entry(date)
-                .or_default()
-                .entry((process, host))
-                .or_default()
-                .add(upload_delta, download_delta);
+            let ratio = chain_ratio(&connection.chains);
+            let amount = self.days.entry(date).or_default().entry((process, host)).or_default();
+            amount.add(upload_delta, download_delta);
+            amount.add_converted(apply_ratio(upload_delta, ratio), apply_ratio(download_delta, ratio));
             recorded.add(upload_delta, download_delta);
         }
 
@@ -173,26 +191,23 @@ impl TrafficLedger {
             let mut day_total = Amount::default();
             if let Some(table) = self.days.get(&date) {
                 for ((process, host), amount) in table {
-                    day_total.add(amount.upload, amount.download);
-                    total.add(amount.upload, amount.download);
-                    process_totals
-                        .entry(process.clone())
-                        .or_default()
-                        .add(amount.upload, amount.download);
-                    host_totals
-                        .entry(host.clone())
-                        .or_default()
-                        .add(amount.upload, amount.download);
+                    let amount = *amount;
+                    day_total.merge(amount);
+                    total.merge(amount);
+                    process_totals.entry(process.clone()).or_default().merge(amount);
+                    host_totals.entry(host.clone()).or_default().merge(amount);
                     pair_totals
                         .entry((process.clone(), host.clone()))
                         .or_default()
-                        .add(amount.upload, amount.download);
+                        .merge(amount);
                 }
             }
             daily.push(TrafficDayRow {
                 date: date.format(DATE_FORMAT).to_string(),
                 upload: day_total.upload,
                 download: day_total.download,
+                converted_upload: day_total.converted_upload,
+                converted_download: day_total.converted_download,
             });
         }
 
@@ -202,6 +217,8 @@ impl TrafficLedger {
                 name,
                 upload: amount.upload,
                 download: amount.download,
+                converted_upload: amount.converted_upload,
+                converted_download: amount.converted_download,
             })
             .collect();
         processes.sort_by(|left, right| {
@@ -219,6 +236,8 @@ impl TrafficLedger {
                 name,
                 upload: amount.upload,
                 download: amount.download,
+                converted_upload: amount.converted_upload,
+                converted_download: amount.converted_download,
             })
             .collect();
         hosts.sort_by(|left, right| {
@@ -237,6 +256,8 @@ impl TrafficLedger {
                 host,
                 upload: amount.upload,
                 download: amount.download,
+                converted_upload: amount.converted_upload,
+                converted_download: amount.converted_download,
             })
             .collect();
         pairs.sort_by(|left, right| {
@@ -255,6 +276,8 @@ impl TrafficLedger {
             end_date: today.format(DATE_FORMAT).to_string(),
             upload: total.upload,
             download: total.download,
+            converted_upload: total.converted_upload,
+            converted_download: total.converted_download,
             processes,
             hosts,
             pairs,
@@ -291,6 +314,19 @@ impl TrafficLedger {
             for (process, host, upload, download) in file.rows {
                 table.entry((process, host)).or_default().add(upload, download);
             }
+            let mut converted_keys = BTreeSet::new();
+            for (process, host, upload, download) in file.converted {
+                let key = (process, host);
+                if let Some(amount) = table.get_mut(&key) {
+                    amount.add_converted(upload, download);
+                    converted_keys.insert(key);
+                }
+            }
+            for (key, amount) in &mut *table {
+                if !converted_keys.contains(key) {
+                    amount.add_converted(amount.upload, amount.download);
+                }
+            }
         }
     }
 
@@ -311,13 +347,20 @@ impl TrafficLedger {
 
     fn write_day(&self, date: NaiveDate) -> Result<()> {
         let mut rows = Vec::new();
+        let mut converted = Vec::new();
         if let Some(table) = self.days.get(&date) {
             for ((process, host), amount) in table {
                 rows.push((process.clone(), host.clone(), amount.upload, amount.download));
+                converted.push((
+                    process.clone(),
+                    host.clone(),
+                    amount.converted_upload,
+                    amount.converted_download,
+                ));
             }
         }
         let path = self.directory.join(format!("{}.json", date.format(DATE_FORMAT)));
-        write_json_atomic(&path, &DayFile { rows })
+        write_json_atomic(&path, &DayFile { rows, converted })
     }
 
     fn write_seen(&self) -> Result<()> {
@@ -343,6 +386,98 @@ fn is_direct(chains: &[String]) -> bool {
     chains.iter().any(|chain| chain.eq_ignore_ascii_case(DIRECT_CHAIN))
 }
 
+fn chain_ratio(chains: &[String]) -> u64 {
+    chains
+        .iter()
+        .find_map(|chain| parse_ratio(chain))
+        .unwrap_or(RATIO_SCALE)
+}
+
+fn parse_ratio(name: &str) -> Option<u64> {
+    if let Some(index) = name.find(RATIO_MARKER) {
+        let rest = name[index + RATIO_MARKER.len()..]
+            .trim_start_matches(|ch: char| ch.is_whitespace() || matches!(ch, ':' | '：' | '=' | '×' | 'x' | 'X'));
+        if let Some(ratio) = parse_ratio_number(rest) {
+            return Some(ratio);
+        }
+    }
+    parse_ratio_suffix(name)
+}
+
+fn parse_ratio_number(text: &str) -> Option<u64> {
+    let mut chars = text.chars().peekable();
+    let mut integer = 0u64;
+    let mut digits = 0u32;
+    while let Some(&ch) = chars.peek() {
+        let Some(value) = ch.to_digit(10) else {
+            break;
+        };
+        chars.next();
+        integer = integer.checked_mul(10)?.checked_add(u64::from(value))?;
+        digits += 1;
+    }
+    if digits == 0 {
+        return None;
+    }
+    let mut fraction = 0u64;
+    let mut weight = 100u64;
+    if chars.peek() == Some(&'.') {
+        chars.next();
+        while let Some(&ch) = chars.peek() {
+            let Some(value) = ch.to_digit(10) else {
+                break;
+            };
+            chars.next();
+            if weight > 0 {
+                fraction = fraction.checked_add(u64::from(value).checked_mul(weight)?)?;
+                weight /= 10;
+            }
+        }
+    }
+    let ratio = integer.checked_mul(RATIO_SCALE)?.checked_add(fraction)?;
+    (ratio <= MAX_RATIO).then_some(ratio)
+}
+
+fn parse_ratio_suffix(name: &str) -> Option<u64> {
+    for (index, marker) in name.char_indices().rev() {
+        if !matches!(marker, 'x' | 'X' | '×') {
+            continue;
+        }
+        let rest = name[index + marker.len_utf8()..].trim_start();
+        if !rest.is_empty() && !matches!(rest.chars().next(), Some(']' | ')' | '）' | '】')) {
+            continue;
+        }
+        let prefix = name[..index].trim_end();
+        let start = prefix
+            .char_indices()
+            .rev()
+            .find(|(_, ch)| !(ch.is_ascii_digit() || *ch == '.'))
+            .map_or(0, |(position, ch)| position + ch.len_utf8());
+        let number = &prefix[start..];
+        if number.is_empty() || !number.chars().any(|ch| ch.is_ascii_digit()) {
+            continue;
+        }
+        let boundary = start == 0
+            || !prefix[..start]
+                .chars()
+                .next_back()
+                .is_some_and(|ch| ch.is_ascii_alphanumeric());
+        if !boundary {
+            continue;
+        }
+        if let Some(ratio) = parse_ratio_number(number) {
+            return Some(ratio);
+        }
+    }
+    None
+}
+
+fn apply_ratio(bytes: u64, ratio: u64) -> u64 {
+    let scaled = u128::from(bytes) * u128::from(ratio);
+    let rounded = (scaled + u128::from(RATIO_SCALE / 2)) / u128::from(RATIO_SCALE);
+    u64::try_from(rounded).unwrap_or(u64::MAX)
+}
+
 fn normalize_process(process: &str) -> String {
     let trimmed = process.trim();
     if trimmed.is_empty() {
@@ -362,4 +497,28 @@ fn normalize_host(host: &str, destination_ip: &str) -> String {
         return ip.to_owned();
     }
     UNKNOWN_HOST.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_ratio, parse_ratio};
+
+    #[test]
+    fn parses_node_multiplier_markers() {
+        assert_eq!(parse_ratio("爱沙尼亚-EE-1-流量倍率:0.2"), Some(200));
+        assert_eq!(parse_ratio("香港 倍率：1.25"), Some(1_250));
+        assert_eq!(parse_ratio("日本 倍率 1"), Some(1_000));
+        assert_eq!(parse_ratio("日本-TY 1.5x"), Some(1_500));
+        assert_eq!(parse_ratio("美国-US [0.6X]"), Some(600));
+        assert_eq!(parse_ratio("Proxy"), None);
+        assert_eq!(parse_ratio("IPV6x"), None);
+    }
+
+    #[test]
+    fn rounds_scaled_bytes() {
+        assert_eq!(apply_ratio(100, 200), 20);
+        assert_eq!(apply_ratio(1_000, 600), 600);
+        assert_eq!(apply_ratio(1, 1_200), 1);
+        assert_eq!(apply_ratio(u64::MAX, 200), 3_689_348_814_741_910_323);
+    }
 }
