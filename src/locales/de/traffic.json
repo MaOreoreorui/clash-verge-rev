@@ -1,0 +1,35 @@
+{
+  "page": {
+    "title": "Traffic Statistics"
+  },
+  "ranges": {
+    "today": "Today",
+    "week": "7 days",
+    "month": "30 days",
+    "quarter": "90 days"
+  },
+  "summary": {
+    "download": "Download",
+    "upload": "Upload",
+    "total": "Total",
+    "range": "{{start}} to {{end}}"
+  },
+  "sections": {
+    "processes": "By application",
+    "hosts": "By domain",
+    "pairs": "Application × domain",
+    "daily": "By day"
+  },
+  "status": {
+    "sampledAt": "Updated {{time}}",
+    "waiting": "Waiting for the first sample",
+    "interval": "Samples every {{seconds}}s",
+    "refresh": "Refresh now"
+  },
+  "feedback": {
+    "empty": "No proxy traffic recorded yet. Usage is counted automatically while Clash is running.",
+    "notReady": "Traffic statistics are still starting up.",
+    "loadFailed": "Failed to load traffic statistics: {{message}}",
+    "processNamesUnavailable": "Application names are not available yet. Restart the kernel so process detection can take effect."
+  }
+}

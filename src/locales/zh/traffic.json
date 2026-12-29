@@ -1,0 +1,35 @@
+{
+  "page": {
+    "title": "流量统计"
+  },
+  "ranges": {
+    "today": "今日",
+    "week": "近 7 天",
+    "month": "近 30 天",
+    "quarter": "近 90 天"
+  },
+  "summary": {
+    "download": "下载",
+    "upload": "上传",
+    "total": "合计",
+    "range": "{{start}} 至 {{end}}"
+  },
+  "sections": {
+    "processes": "按应用",
+    "hosts": "按域名",
+    "pairs": "应用 × 域名",
+    "daily": "按天"
+  },
+  "status": {
+    "sampledAt": "更新于 {{time}}",
+    "waiting": "等待首次采样",
+    "interval": "每 {{seconds}} 秒采样",
+    "refresh": "立即刷新"
+  },
+  "feedback": {
+    "empty": "暂无代理流量记录，Clash 运行期间会自动按应用和域名累计。",
+    "notReady": "流量统计正在启动，请稍候。",
+    "loadFailed": "读取流量统计失败：{{message}}",
+    "processNamesUnavailable": "尚未识别到应用名称，重启内核后进程识别设置才会生效。"
+  }
+}

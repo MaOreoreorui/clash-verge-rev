@@ -251,6 +251,7 @@ export interface TranslationResources {
             proxies: string
             rules: string
             settings: string
+            traffic: string
             unlock: string
           }
         }
@@ -1715,6 +1716,41 @@ export interface TranslationResources {
           }
           title: string
         }
+      }
+    }
+    traffic: {
+      feedback: {
+        empty: string
+        loadFailed: string
+        notReady: string
+        processNamesUnavailable: string
+      }
+      page: {
+        title: string
+      }
+      ranges: {
+        month: string
+        quarter: string
+        today: string
+        week: string
+      }
+      sections: {
+        daily: string
+        hosts: string
+        pairs: string
+        processes: string
+      }
+      status: {
+        interval: string
+        refresh: string
+        sampledAt: string
+        waiting: string
+      }
+      summary: {
+        download: string
+        range: string
+        total: string
+        upload: string
       }
     }
   }
